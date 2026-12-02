@@ -90,7 +90,7 @@ class SyncTests(unittest.TestCase):
   rows=[('old','Old','Old','/tmp',None,str(p),0,None,0)]
   rows += [(str(i),'Recent','Recent','/tmp',None,str(p),0,None,i+1) for i in range(101)]
   c.executemany('insert into threads values(?,?,?,?,?,?,?,?,?)',rows)
-  c.execute('insert into thread_read_receipts values(?,?,?)',('old',None,'turn'));c.commit();c.close()
+  c.commit();c.close()
   state=self.root/'global.json';binding={'identityKey':'account-a','hostKey':'local:host'}
   d.atomic(self.root/'desktop-unread-binding.json',binding)
   doc={'electron-thread-read-state-v1':{'unreadByIdentity':{'account-a':{'local:host':[]},'account-b':{'local:host':['other']}}}}
@@ -104,6 +104,31 @@ class SyncTests(unittest.TestCase):
   doc['electron-thread-read-state-v1']['unreadByIdentity']['account-a']['local:host']=[];d.atomic(state,doc);w.tick()
   self.assertEqual(d.read(self.root/'desktop-unread-observed.json',{})['manualMarks'],{})
   self.assertNotIn('other',{t['id'] for t in d.read(self.root/'feed.json',{})['threads']})
+ def test_receipts_override_stale_desktop_marks_and_empty_manual_unread(self):
+  db=self.root/'state.sqlite';c=sqlite3.connect(db)
+  c.execute('create table threads(id,title,name,cwd,project_id,rollout_path,archived,agent_path,updated_at)')
+  c.execute('create table thread_read_receipts(thread_id,first_unread_turn,last_published_turn)')
+  p=self.root/'log';p.write_text(json.dumps(self.event('task_complete'))+'\n')
+  rows=[('stale','Read','Read','/tmp',None,str(p),0,None,200),('manual','Manual','Manual','/tmp',None,str(p),0,None,0)]
+  rows += [(str(i),'Recent','Recent','/tmp',None,str(p),0,None,i+1) for i in range(101)]
+  c.executemany('insert into threads values(?,?,?,?,?,?,?,?,?)',rows)
+  c.executemany('insert into thread_read_receipts values(?,?,?)',[('stale',None,'turn'),('manual','','turn')]);c.commit()
+  state=self.root/'global.json';d.atomic(self.root/'desktop-unread-binding.json',{'identityKey':'a','hostKey':'local:h'})
+  d.atomic(state,{'electron-thread-read-state-v1':{'unreadByIdentity':{'a':{'local:h':['stale']}}}})
+  w=d.Watcher(self.root,db,global_state=state)
+  def snapshot():
+   w.tick();return {t['id']:t for t in d.read(self.root/'feed.json',{})['threads']}
+  before=state.read_bytes();threads=snapshot()
+  self.assertFalse(threads['stale']['isUnread']);self.assertFalse(threads['stale']['isManualUnread'])
+  self.assertEqual(threads['stale']['unreadSource'],'local-codex-receipt')
+  self.assertTrue(threads['manual']['isUnread']);self.assertTrue(threads['manual']['isManualUnread'])
+  c.execute("update thread_read_receipts set first_unread_turn=null where thread_id='manual'");c.commit()
+  self.assertNotIn('manual',snapshot())
+  c.execute("update thread_read_receipts set first_unread_turn='' where thread_id='manual'");c.commit()
+  self.assertTrue(snapshot()['manual']['isManualUnread'])
+  c.execute("update thread_read_receipts set first_unread_turn='new-turn' where thread_id='manual'");c.commit()
+  natural=snapshot()['manual'];self.assertTrue(natural['isUnread']);self.assertFalse(natural['isManualUnread'])
+  c.close();self.assertEqual(state.read_bytes(),before)
  def test_initial_desktop_history_not_promoted_and_wrong_scope_unavailable(self):
   p=self.root/'global.json';d.atomic(self.root/'desktop-unread-binding.json',{'identityKey':'a','hostKey':'local:h'})
   d.atomic(p,{'electron-thread-read-state-v1':{'unreadByIdentity':{'a':{'local:h':['old']},'b':{'local:h':['wrong']}}}})

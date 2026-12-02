@@ -318,9 +318,12 @@ class Watcher:
                 select = "select id," + display_title + " as title,cwd,project_id,rollout_path from threads where archived=0 and agent_path is null" + main_filter
                 records = list(db.execute(select + " order by updated_at desc limit 100"))
                 # A re-mark need not touch updated_at, so include older flagged chats.
-                if desktop and desktop['ids']:
+                flagged = {tid for tid, receipt in receipts.items() if receipt['first_unread_turn'] is not None}
+                if desktop:
+                    flagged.update(desktop['ids'] - receipts.keys())
+                if flagged:
                     existing = {r['id'] for r in records}
-                    extra_ids = sorted(desktop['ids'] - existing)
+                    extra_ids = sorted(flagged - existing)
                     for offset in range(0, len(extra_ids), 400):
                         group = extra_ids[offset:offset + 400]
                         records.extend(db.execute(select + " and id in (" + ','.join('?' for _ in group) + ")", group))
@@ -335,10 +338,13 @@ class Watcher:
                 project = projects.get(str(r['project_id'])) or projects.get(str(captured.get('projectId'))) or Path(r['cwd']).name or '未分组'
                 receipt = receipts.get(r['id'])
                 threads.append({'id': r['id'], 'title': r['title'], 'kind': 'codex', 'project': project, 'status': status, 'lastEventAt': t.last,
-                    'isUnread': r['id'] in desktop['ids'] if desktop is not None else bool(receipt['first_unread_turn']) if receipt else None,
-                    'isManualUnread': bool(desktop and r['id'] in desktop['marks']),
-                    'manualUnreadAt': desktop['marks'].get(r['id']) if desktop else None,
-                    'unreadSource': 'local-desktop-scoped-state' if desktop is not None else 'local-codex-receipt' if receipt else 'unavailable',
+                    # Current Codex persists read/unread (including manual thread-start
+                    # marks as an empty string) in receipts. Legacy desktop flags
+                    # must never override an authoritative receipt, including read.
+                    'isUnread': receipt['first_unread_turn'] is not None if receipt else r['id'] in desktop['ids'] if desktop is not None else None,
+                    'isManualUnread': receipt['first_unread_turn'] == '' if receipt else bool(desktop and r['id'] in desktop['marks']),
+                    'manualUnreadAt': desktop['marks'].get(r['id']) if desktop and not receipt else None,
+                    'unreadSource': 'local-codex-receipt' if receipt else 'local-desktop-scoped-state' if desktop is not None else 'unavailable',
                     'completedTurn': receipt['last_published_turn'] if receipt else t.completed_turn,
                     'completedAt': t.completed_at})
                 if t.plan:

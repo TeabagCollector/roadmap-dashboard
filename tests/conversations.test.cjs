@@ -52,3 +52,11 @@ test('explicit re-mark of an old reply bypasses age folding until read',()=>{
  assert.deepEqual(restored.update([old,a('active')]).map(t=>t.id),['old','active']);
  assert.deepEqual(restored.update([{...old,isUnread:false,isManualUnread:false,manualUnreadAt:null},a('active')]).map(t=>t.id),['active']);
 });
+
+test('read state wins over persisted ordering and a stale manual-unread flag',()=>{
+ const m=new ConversationOrder(['read','unknown','working'],{read:'old'});
+ const read={...a('read','idle','reply',false),isManualUnread:true,manualUnreadAt:'2026-12-01T00:00:00Z'};
+ const result=m.update([read,a('unknown','unknown','reply',false),a('working')]);
+ assert.deepEqual(result.map(t=>t.id),['working']);
+ assert.deepEqual(partitionConversations(result).historical,[]);
+});
