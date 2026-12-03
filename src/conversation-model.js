@@ -1,8 +1,8 @@
 (function(root){
   'use strict';
   class ConversationOrder {
-    constructor(order=[], completions={}) {
-      this.order=[...order];this.completions={...completions};
+    constructor(order=[], completions={}, mode='smart') {
+      this.order=[...new Set(order)];this.completions={...completions};this.mode=mode==='manual'?'manual':'smart';
     }
     update(threads) {
       const currentIds=new Set(threads.map(t=>t.id));
@@ -17,11 +17,12 @@
         if(this.completions[t.id]!==undefined&&turn&&turn!==this.completions[t.id]&&ids.has(t.id))promoted.push(t.id);
         this.completions[t.id]=turn;
       }
-      if(promoted.length){const p=new Set(promoted);this.order=[...promoted,...this.order.filter(id=>!p.has(id))];}
+      if(this.mode==='smart'&&promoted.length){const p=new Set(promoted);this.order=[...promoted,...this.order.filter(id=>!p.has(id))];}
       const byId=new Map(visible.map(t=>[t.id,t]));
       return this.order.map(id=>byId.get(id));
     }
-    state(){return {conversationOrder:[...this.order],completionVersions:{...this.completions}};}
+    move(id,target,after=false){if(id===target||!this.order.includes(id)||!this.order.includes(target))return;this.mode='manual';const next=this.order.filter(x=>x!==id);next.splice(next.indexOf(target)+(after?1:0),0,id);this.order=next;}
+    state(){return {conversationOrder:[...this.order],completionVersions:{...this.completions},conversationSortMode:this.mode};}
   }
   const RECENT_REPLY_MS=72*60*60*1000;
   function replyTime(thread){

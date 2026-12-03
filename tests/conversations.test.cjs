@@ -60,3 +60,11 @@ test('read state wins over persisted ordering and a stale manual-unread flag',()
  assert.deepEqual(result.map(t=>t.id),['working']);
  assert.deepEqual(partitionConversations(result).historical,[]);
 });
+
+test('manual sorting persists through reply, arrival, read and restart; smart can resume',()=>{
+ const m=new ConversationOrder();m.update([a('a'),a('b'),a('c')]);m.move('c','a');
+ assert.equal(m.mode,'manual');assert.deepEqual(m.update([a('a'),a('b','idle','new',true),a('c'),a('d')]).map(t=>t.id),['c','a','b','d']);
+ const s=m.state(),r=new ConversationOrder(s.conversationOrder,s.completionVersions,s.conversationSortMode);
+ assert.deepEqual(r.update([a('d'),a('a'),a('b','idle','new',false),a('c')]).map(t=>t.id),['c','a','d']);
+ r.mode='smart';assert.deepEqual(r.update([a('d','idle','new',true),a('a'),a('c')]).map(t=>t.id),['d','c','a']);
+});
